@@ -1,0 +1,61 @@
+{
+ "lichess": {
+  "magnus": {
+   "conquerors": 176,
+   "updatedAt": "2026-12-15T15:57:57.915Z",
+   "games": 11394
+  },
+  "alireza": {
+   "conquerors": 442,
+   "updatedAt": "2026-12-15T16:05:25.450Z",
+   "games": 10820
+  }
+ },
+ "chesscom": {
+  "magnus": {
+   "conquerors": 280,
+   "updatedAt": "2026-12-15T16:05:57.567Z",
+   "games": 10247
+  },
+  "hikaru": {
+   "conquerors": 1091,
+   "updatedAt": "2026-12-15T16:08:40.750Z",
+   "games": 72040
+  },
+  "alireza": {
+   "conquerors": 551,
+   "updatedAt": "2026-12-15T16:10:37.005Z",
+   "games": 38069
+  },
+  "fabiano": {
+   "conquerors": 507,
+   "updatedAt": "2026-12-15T16:11:44.924Z",
+   "games": 8090
+  },
+  "gukesh": {
+   "conquerors": 1049,
+   "updatedAt": "2026-12-15T16:12:25.110Z",
+   "games": 5736
+  },
+  "pragg": {
+   "conquerors": 846,
+   "updatedAt": "2026-12-15T16:13:46.518Z",
+   "games": 10127
+  },
+  "arjun": {
+   "conquerors": 1118,
+   "updatedAt": "2026-12-15T16:16:10.234Z",
+   "games": 39872
+  },
+  "judit": {
+   "conquerors": 4,
+   "updatedAt": "2026-12-15T16:17:16.682Z",
+   "games": 68
+  },
+  "kosteniuk": {
+   "conquerors": 1002,
+   "updatedAt": "2026-12-15T16:18:42.949Z",
+   "games": 8792
+  }
+ }
+}

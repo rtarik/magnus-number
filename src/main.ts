@@ -1,0 +1,373 @@
+import './style.css';
+import { playerArt, starArt } from './art/stars-art';
+import { findNumber } from './engine/search';
+import type { Hop, PlayerRef, SearchResult } from './engine/types';
+import { FORMATS, PLATFORM_LABEL, STARS, type FormatChoice, type Platform, type Star } from './stars';
+import { burstConfetti, spinNumber } from './ui/effects';
+
+// ------------------------------------------------------------------ state
+
+const params = new URLSearchParams(location.search);
+const state = {
+  star: STARS.find((s) => s.id === params.get('star')) ?? STARS[0],
+  platform: (params.get('platform') === 'chesscom' ? 'chesscom' : 'lichess') as Platform,
+  format: (FORMATS.find((f) => f.id === params.get('format'))?.id ?? 'all') as FormatChoice,
+  username: params.get('user') ?? '',
+  running: null as AbortController | null,
+};
+if (!state.star.handles[state.platform]) state.platform = 'chesscom';
+
+const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// ------------------------------------------------------------------ layout
+
+$('#app').innerHTML = `
+  <header class="masthead">
+    <div class="logo"><span class="logo-star" id="logo-star">MAGNUS</span><span class="logo-num">NUMBER</span></div>
+    <p class="sub">How many wins away are you from a chess legend?</p>
+  </header>
+
+  <main>
+    <section class="stage">
+      <div class="boss">
+        <div class="bubble" id="bubble"></div>
+        <div class="boss-art bobble" id="boss-art"></div>
+        <div class="boss-plate"><strong id="boss-name"></strong><span id="boss-nick"></span></div>
+      </div>
+
+      <form class="panel" id="quest" autocomplete="off">
+        <h2><span class="step">1</span> Choose your boss</h2>
+        <div class="roster" id="roster"></div>
+
+        <h2><span class="step">2</span> Pick your arena</h2>
+        <div class="tabs" id="platforms">
+          <button type="button" data-platform="lichess">♞ Lichess</button>
+          <button type="button" data-platform="chesscom">♟ Chess.com</button>
+          <button type="button" disabled title="Over-the-board via FIDE ID: coming soon">🏛️ OTB <small>soon</small></button>
+        </div>
+
+        <h2><span class="step">3</span> Time control</h2>
+        <div class="chips" id="formats"></div>
+
+        <h2><span class="step">4</span> Who are you?</h2>
+        <div class="go-row">
+          <input id="username" name="username" placeholder="your username" spellcheck="false" required />
+          <button class="go" type="submit">Find my number <span aria-hidden="true">→</span></button>
+        </div>
+        <p class="hint" id="hint"></p>
+      </form>
+    </section>
+
+    <section class="quest hidden" id="quest-view" aria-live="polite">
+      <div class="quest-head">
+        <h2>🔭 Scouting your path to <span id="q-star"></span>…</h2>
+        <button type="button" class="ghost" id="cancel">Cancel</button>
+      </div>
+      <div class="ladder" id="ladder"></div>
+      <p class="ticker" id="ticker">Warming up the scouts…</p>
+    </section>
+
+    <section class="result hidden" id="result" aria-live="polite"></section>
+
+    <section class="how">
+      <h2>How does it work?</h2>
+      <div class="how-grid">
+        <div class="how-card"><div class="big">0</div><p><b>The boss</b> has number 0.</p></div>
+        <div class="how-card"><div class="big">1</div><p>You <b>beat the boss</b>. Legendary.</p></div>
+        <div class="how-card"><div class="big">2</div><p>You beat someone <b>who beat the boss</b>.</p></div>
+        <div class="how-card"><div class="big">n</div><p>…and so on: the shortest chain of wins wins.</p></div>
+      </div>
+      <p class="fine">
+        A scheduled job keeps a list of everyone who has ever beaten each boss online. When you search, your browser climbs
+        from <i>your</i> best wins to <i>their</i> best wins until it reaches someone on that list. Every link in the chain is a real
+        game you can click. The climb follows the strongest wins, so it finds a short chain fast, though a shorter one may still exist.
+      </p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Fan-made for fun. Not affiliated with Lichess, Chess.com, FIDE or any player. Caricatures are illustrations, not likenesses.</p>
+    <p id="freshness"></p>
+  </footer>
+`;
+
+// Floating chess pieces in the background
+$('.pieces').innerHTML = Array.from({ length: 14 }, (_, i) => {
+  const glyph = '♚♛♜♝♞♟'[i % 6];
+  return `<span style="left:${(i * 37) % 100}%;animation-delay:-${(i * 2.3) % 20}s;animation-duration:${18 + (i % 5) * 4}s;font-size:${28 + (i % 4) * 14}px">${glyph}</span>`;
+}).join('');
+
+// ------------------------------------------------------------------ rendering
+
+function renderBoss() {
+  const s = state.star;
+  $('#logo-star').textContent = s.short.toUpperCase();
+  $('#logo-star').classList.remove('flip');
+  void $('#logo-star').offsetWidth;
+  $('#logo-star').classList.add('flip');
+  document.title = `What's your ${s.short} Number?`;
+  $('#boss-art').innerHTML = starArt(s.id);
+  $('#boss-art').style.setProperty('--accent', s.accent);
+  $('#boss-name').textContent = s.name;
+  $('#boss-nick').textContent = s.nickname;
+  const bubble = $('#bubble');
+  bubble.textContent = s.tagline;
+  bubble.classList.remove('pop');
+  void bubble.offsetWidth;
+  bubble.classList.add('pop');
+}
+
+function renderRoster() {
+  $('#roster').innerHTML = STARS.map((s) => {
+    const here = !!s.handles[state.platform];
+    return `<button type="button" class="card ${s.id === state.star.id ? 'active' : ''} ${here ? '' : 'away'}" data-star="${s.id}" style="--accent:${s.accent}" title="${esc(s.name)}${here ? '' : ` (only on ${PLATFORM_LABEL[state.platform === 'lichess' ? 'chesscom' : 'lichess']})`}">
+      <div class="card-art">${starArt(s.id)}</div>
+      <span class="card-name">${esc(s.short)}</span>
+      ${here ? '' : `<span class="away-tag">${state.platform === 'lichess' ? 'Chess.com only' : 'Lichess only'}</span>`}
+    </button>`;
+  }).join('');
+}
+
+function renderControls() {
+  document.querySelectorAll<HTMLButtonElement>('#platforms [data-platform]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.platform === state.platform);
+    b.disabled = !state.star.handles[b.dataset.platform as Platform];
+  });
+  const fmts = FORMATS.filter((f) => f.platforms.includes(state.platform));
+  if (!fmts.some((f) => f.id === state.format)) state.format = 'all';
+  $('#formats').innerHTML = fmts
+    .map((f) => `<button type="button" class="chip ${f.id === state.format ? 'active' : ''}" data-format="${f.id}"><span>${f.emoji}</span>${f.label}</button>`)
+    .join('');
+  const input = $<HTMLInputElement>('#username');
+  input.placeholder = `your ${PLATFORM_LABEL[state.platform]} username`;
+  const handles = state.star.handles[state.platform] ?? [];
+  $('#hint').innerHTML = `${esc(state.star.short)} plays as ${handles.map((h) => `<b>${esc(h)}</b>`).join(', ')} on ${PLATFORM_LABEL[state.platform]}.`;
+}
+
+function renderAll() {
+  renderBoss();
+  renderRoster();
+  renderControls();
+}
+
+// ------------------------------------------------------------------ events
+
+$('#roster').addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-star]');
+  if (!btn) return;
+  state.star = STARS.find((s) => s.id === btn.dataset.star)!;
+  if (!state.star.handles[state.platform]) state.platform = state.platform === 'lichess' ? 'chesscom' : 'lichess';
+  renderAll();
+});
+
+$('#platforms').addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-platform]');
+  if (!btn || btn.disabled) return;
+  state.platform = btn.dataset.platform as Platform;
+  renderRoster();
+  renderControls();
+});
+
+$('#formats').addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-format]');
+  if (!btn) return;
+  state.format = btn.dataset.format as FormatChoice;
+  renderControls();
+});
+
+$('#quest').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $<HTMLInputElement>('#username').value.trim();
+  if (!name) return;
+  state.username = name;
+  run();
+});
+
+$('#cancel').addEventListener('click', () => state.running?.abort());
+
+// ------------------------------------------------------------------ the quest
+
+const FORMAT_EMOJI = Object.fromEntries(FORMATS.map((f) => [f.id, f.emoji]));
+
+function personChip(p: PlayerRef, extra = '') {
+  return `<div class="person ${extra}">
+    <div class="person-art bobble">${playerArt(p.id, p.title)}</div>
+    <div class="person-name">${esc(p.name)}</div>
+    ${p.rating ? `<div class="person-rating">${p.rating}</div>` : ''}
+  </div>`;
+}
+
+async function run() {
+  state.running?.abort();
+  const ctrl = new AbortController();
+  state.running = ctrl;
+  const { star, platform, format } = state;
+
+  const url = new URL(location.href);
+  url.search = new URLSearchParams({ star: star.id, platform, format, user: state.username }).toString();
+  history.replaceState(null, '', url);
+
+  $('#result').classList.add('hidden');
+  const view = $('#quest-view');
+  view.classList.remove('hidden');
+  $('#q-star').textContent = star.short;
+  const ladder = $('#ladder');
+  ladder.innerHTML = '';
+  const ticker = $('#ticker');
+  view.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+  const shown = new Set<string>();
+  let result: SearchResult;
+  try {
+    result = await findNumber({
+      platform,
+      star,
+      format,
+      username: state.username,
+      signal: ctrl.signal,
+      emit(ev) {
+        if (ev.type === 'status') ticker.textContent = ev.text;
+        if (ev.type === 'waiting') ticker.textContent = `⏳ The ${PLATFORM_LABEL[platform]} servers asked us to slow down. Waiting ${ev.seconds}s…`;
+        if (ev.type === 'scout') {
+          ticker.innerHTML = `🔭 Level ${ev.depth}: scouting <b>${esc(ev.player.name)}</b>${ev.player.rating ? ` (${ev.player.rating})` : ''}'s best wins…`;
+          if (!shown.has(ev.player.id)) {
+            shown.add(ev.player.id);
+            const el = document.createElement('div');
+            el.className = 'ladder-step';
+            el.innerHTML = personChip(ev.player);
+            ladder.appendChild(el);
+            if (ladder.children.length > 12) ladder.firstElementChild?.remove();
+          }
+        }
+      },
+    });
+  } catch (err) {
+    view.classList.add('hidden');
+    if ((err as Error).name === 'AbortError') return;
+    console.error(err);
+    showResult({ number: null, hops: [], outcome: 'not-found', explored: 0 }, String((err as Error).message ?? err));
+    return;
+  }
+  if (state.running !== ctrl) return;
+  state.running = null;
+  view.classList.add('hidden');
+  showResult(result);
+}
+
+const TIERS: [string, string][] = [
+  ['👑', 'You ARE the boss'],
+  ['🗡️', 'Giant Slayer'],
+  ['⚔️', 'Slayer of Slayers'],
+  ['🥉', 'Three Degrees of Greatness'],
+  ['🎯', 'Within Striking Distance'],
+  ['🚀', 'Rising Contender'],
+  ['🔭', 'Long-Range Challenger'],
+];
+
+function hopArrow(h: Hop) {
+  const when = new Date(h.at * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short' });
+  return `<a class="hop" href="${esc(h.url)}" target="_blank" rel="noopener">
+    <span class="hop-verb">beat</span>
+    <span class="hop-arrow">➜</span>
+    <span class="hop-meta">${FORMAT_EMOJI[h.format] ?? ''} ${h.format} · ${when} ↗</span>
+  </a>`;
+}
+
+function showResult(r: SearchResult, error?: string) {
+  const { star, platform, format } = state;
+  const box = $('#result');
+  box.classList.remove('hidden');
+  const fmtLabel = FORMATS.find((f) => f.id === format)!.label.toLowerCase();
+  const fmtText = format === 'all' ? 'any time control' : fmtLabel;
+
+  if (r.outcome === 'no-user') {
+    box.innerHTML = `<div class="sad"><div class="sad-art bobble">${starArt(star.id)}</div>
+      <div><h2>Who?</h2><p>We couldn't find <b>${esc(state.username)}</b> on ${PLATFORM_LABEL[platform]}. Check the spelling and try again.</p></div></div>`;
+    $<HTMLInputElement>('#username').classList.add('shake');
+    setTimeout(() => $('#username').classList.remove('shake'), 600);
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+
+  const missing = r.indexMissing
+    ? `<p class="warn">⚠️ ${esc(star.short)}'s hall of conquerors on ${PLATFORM_LABEL[platform]} isn't built yet, so the scouts could only use recent games. The result may be wrong. Try again after the next data refresh.</p>`
+    : '';
+
+  if (r.number === null) {
+    const msg =
+      error ??
+      (r.outcome === 'no-wins'
+        ? `<b>${esc(r.user?.name ?? state.username)}</b> has no recorded wins in ${fmtText} yet. Win a game and come back!`
+        : `Our scouts climbed through ${r.explored} players and still couldn't reach ${esc(star.short)}. Try <b>Any</b> time control, or another boss.`);
+    box.innerHTML = `<div class="sad"><div class="sad-art bobble">${starArt(star.id)}</div>
+      <div><div class="number inf">∞</div><h2>${r.outcome === 'no-wins' ? 'The Pacifist' : 'Lost in the clouds'}</h2><p>${msg}</p></div></div>${missing}`;
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+
+  const n = r.number;
+  const [emoji, tier] = TIERS[Math.min(n, TIERS.length - 1)];
+  const chainHtml = r.hops.length
+    ? `<div class="chain">${personChip(r.hops[0].winner, 'you')}${r.hops
+        .map((h, i) =>
+          hopArrow(h) +
+          (i === r.hops.length - 1
+            ? `<div class="person boss-end"><div class="person-art bobble dizzy">${starArt(star.id)}</div><div class="person-name">${esc(star.short)}</div></div>`
+            : personChip(h.loser)),
+        )
+        .join('')}</div>`
+    : '';
+
+  box.innerHTML = `
+    <div class="result-head">
+      <p class="kicker">${esc(r.user?.name ?? state.username)}'s ${esc(star.short)} Number · ${PLATFORM_LABEL[platform]} · ${fmtText}</p>
+      <div class="burst"><div class="number" id="big-number">?</div></div>
+      <div class="tier"><span>${emoji}</span> ${tier}</div>
+    </div>
+    ${chainHtml}
+    <div class="actions">
+      <button type="button" class="go" id="share">Share my number 📣</button>
+      <button type="button" class="ghost" id="again">Try another boss</button>
+    </div>
+    ${missing}
+    <p class="fine">${n > 1 ? 'This is the shortest chain our scouts found. A shorter one may exist! ' : ''}Click any “beat” to see the game.</p>
+  `;
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  spinNumber($('#big-number'), n).then(() => burstConfetti(n <= 2 ? 160 : 90));
+
+  $('#share').addEventListener('click', async () => {
+    const chain = r.hops.length ? [r.hops[0].winner.name, ...r.hops.map((h, i) => (i === r.hops.length - 1 ? star.short : h.loser.name))].join(' → ') : '';
+    const text = `My ${star.short} Number is ${n} on ${PLATFORM_LABEL[platform]} (${fmtText}) ${emoji}\n${chain}\nFind yours:`;
+    const url = location.href;
+    try {
+      if (navigator.share) await navigator.share({ text, url });
+      else {
+        await navigator.clipboard.writeText(`${text} ${url}`);
+        $('#share').textContent = 'Copied to clipboard ✅';
+      }
+    } catch {
+      /* user closed the share sheet */
+    }
+  });
+  $('#again').addEventListener('click', () => $('.stage').scrollIntoView({ behavior: 'smooth' }));
+}
+
+// ------------------------------------------------------------------ boot
+
+renderAll();
+$<HTMLInputElement>('#username').value = state.username;
+
+fetch(`${import.meta.env.BASE_URL}data/manifest.json`)
+  .then((r) => (r.ok ? r.json() : null))
+  .then((m) => {
+    if (!m) return;
+    const dates = Object.values(m).flatMap((p) => Object.values(p as Record<string, { updatedAt: string }>).map((x) => x.updatedAt));
+    const latest = dates.sort().pop();
+    if (latest) $('#freshness').textContent = `Hall of conquerors last refreshed ${new Date(latest).toLocaleDateString()}.`;
+  })
+  .catch(() => {});
+
+if (state.username && params.get('user')) run();
+
+export type { Star };
