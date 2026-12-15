@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # for the keep-alive step
   pages: write
   id-token: write
 
@@ -41,6 +42,14 @@ jobs:
             git commit -m "Refresh conquerors index"
             git push
           fi
+      # GitHub pauses scheduled workflows in public repos after 60 days without activity.
+      # The weekly data commit above normally counts as activity; re-enabling the workflow
+      # through the API is a second safety net that keeps the schedule running.
+      - name: Keep the weekly schedule alive
+        if: always()
+        run: gh workflow enable update-index.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   deploy:
     needs: index
