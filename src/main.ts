@@ -4,6 +4,10 @@ import { findNumber } from './engine/search';
 import type { Hop, PlayerRef, SearchResult } from './engine/types';
 import { FORMATS, PLATFORM_LABEL, STARS, type FormatChoice, type Platform, type Star } from './stars';
 import { burstConfetti, spinNumber } from './ui/effects';
+import { renderShareCard } from './ui/share-card';
+
+/** The site's root address, without the search query: what we invite people to visit. */
+const SITE_URL = new URL('.', location.href).href;
 
 // ------------------------------------------------------------------ state
 
@@ -328,6 +332,7 @@ function showResult(r: SearchResult, error?: string) {
     ${chainHtml}
     <div class="actions">
       <button type="button" class="go" id="share">Share my number 📣</button>
+      <button type="button" class="ghost" id="save">Save image 🖼️</button>
       <button type="button" class="ghost" id="again">Try another boss</button>
     </div>
     ${missing}
@@ -336,20 +341,42 @@ function showResult(r: SearchResult, error?: string) {
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   spinNumber($('#big-number'), n).then(() => burstConfetti(n <= 2 ? 160 : 90));
 
+  // Render the image card straight away, so the share sheet opens instantly on click
+  // (Safari only allows sharing very shortly after the tap).
+  const kicker = `${r.user?.name ?? state.username}'s ${star.short} Number · ${PLATFORM_LABEL[platform]} · ${fmtText}`;
+  const card = renderShareCard({ star, number: n, tierEmoji: emoji, tier, kicker, hops: r.hops, formatEmoji: FORMAT_EMOJI, siteUrl: SITE_URL })
+    .then((blob) => new File([blob], `my-${star.id}-number.png`, { type: 'image/png' }));
+  card.catch((e) => console.error('Share card failed', e));
+
+  const chain = r.hops.length ? [r.hops[0].winner.name, ...r.hops.map((h, i) => (i === r.hops.length - 1 ? star.short : h.loser.name))].join(' → ') : '';
+  const text = `My ${star.short} Number is ${n} on ${PLATFORM_LABEL[platform]} (${fmtText}) ${emoji}\n${chain}\nFind yours: ${SITE_URL}`;
+
+  const download = async () => {
+    const file = await card;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+
   $('#share').addEventListener('click', async () => {
-    const chain = r.hops.length ? [r.hops[0].winner.name, ...r.hops.map((h, i) => (i === r.hops.length - 1 ? star.short : h.loser.name))].join(' → ') : '';
-    const text = `My ${star.short} Number is ${n} on ${PLATFORM_LABEL[platform]} (${fmtText}) ${emoji}\n${chain}\nFind yours:`;
-    const url = location.href;
+    const btn = $('#share');
     try {
-      if (navigator.share) await navigator.share({ text, url });
-      else {
-        await navigator.clipboard.writeText(`${text} ${url}`);
-        $('#share').textContent = 'Copied to clipboard ✅';
+      const file = await card;
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], text });
+        return;
       }
-    } catch {
-      /* user closed the share sheet */
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return; // closed the share sheet
     }
+    // No file sharing here (most desktop browsers): save the image and copy the text instead.
+    await download().catch(() => {});
+    await navigator.clipboard.writeText(text).catch(() => {});
+    btn.textContent = 'Image saved · text copied ✅';
   });
+  $('#save').addEventListener('click', () => download());
   $('#again').addEventListener('click', () => $('.stage').scrollIntoView({ behavior: 'smooth' }));
 }
 
