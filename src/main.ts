@@ -244,9 +244,17 @@ $('#cancel').addEventListener('click', () => state.running?.abort());
 
 const FORMAT_EMOJI = Object.fromEntries(FORMATS.map((f) => [f.id, f.emoji]));
 
-function personChip(p: PlayerRef, extra = '') {
+/** What one search was asked: its result must use these, not whatever is selected by the time it ends. */
+interface Query {
+  star: Star;
+  platform: Platform;
+  format: FormatChoice;
+  username: string;
+}
+
+function personChip(p: PlayerRef, platform: Platform, extra = '') {
   return `<div class="person ${extra}">
-    <div class="person-art bobble">${playerArt(p.id, p.title, state.platform)}</div>
+    <div class="person-art bobble">${playerArt(p.id, p.title, platform)}</div>
     <div class="person-name">${esc(p.name)}</div>
     ${p.rating ? `<div class="person-rating">${p.rating}</div>` : ''}
   </div>`;
@@ -256,10 +264,11 @@ async function run() {
   state.running?.abort();
   const ctrl = new AbortController();
   state.running = ctrl;
-  const { star, platform, format } = state;
+  const q: Query = { star: state.star, platform: state.platform, format: state.format, username: state.username };
+  const { star, platform, format, username } = q;
 
   const url = new URL(location.href);
-  url.search = new URLSearchParams({ star: star.id, platform, format, user: state.username }).toString();
+  url.search = new URLSearchParams({ star: star.id, platform, format, user: username }).toString();
   history.replaceState(null, '', url);
 
   $('#result').classList.add('hidden');
@@ -278,7 +287,7 @@ async function run() {
       platform,
       star,
       format,
-      username: state.username,
+      username,
       signal: ctrl.signal,
       emit(ev) {
         if (ev.type === 'status') ticker.textContent = ev.text;
@@ -292,7 +301,7 @@ async function run() {
             shown.add(ev.player.id);
             const el = document.createElement('div');
             el.className = 'ladder-step';
-            el.innerHTML = personChip(ev.player);
+            el.innerHTML = personChip(ev.player, platform);
             ladder.appendChild(el);
             if (ladder.children.length > 12) ladder.firstElementChild?.remove();
           }
@@ -301,15 +310,16 @@ async function run() {
     });
   } catch (err) {
     view.classList.add('hidden');
-    if ((err as Error).name === 'AbortError') return;
+    if ((err as Error).name === 'AbortError' || state.running !== ctrl) return;
+    state.running = null;
     console.error(err);
-    showResult({ number: null, hops: [], outcome: 'not-found', explored: 0 }, String((err as Error).message ?? err));
+    showResult(q, { number: null, hops: [], outcome: 'not-found', explored: 0 }, String((err as Error).message ?? err));
     return;
   }
   if (state.running !== ctrl) return;
   state.running = null;
   view.classList.add('hidden');
-  showResult(result);
+  showResult(q, result);
 }
 
 const TIERS: [string, string][] = [
@@ -333,8 +343,8 @@ function hopArrow(h: Hop) {
   return `<a class="hop" href="${esc(h.url)}" target="_blank" rel="noopener" title="Open the game">${inner}</a>`;
 }
 
-function showResult(r: SearchResult, error?: string) {
-  const { star, platform, format } = state;
+function showResult(q: Query, r: SearchResult, error?: string) {
+  const { star, platform, format, username } = q;
   const box = $('#result');
   box.classList.remove('hidden');
   const fmtLabel = FORMATS.find((f) => f.id === format)!.label.toLowerCase();
@@ -344,8 +354,8 @@ function showResult(r: SearchResult, error?: string) {
     box.innerHTML = `<div class="sad"><div class="sad-art bobble">${starArt(star.id)}</div>
       <div><h2>Who?</h2><p>${
         platform === 'otb'
-          ? `FIDE ID <b>${esc(state.username)}</b> doesn't appear in any decisive game in ${TWIC_LINK} since 2012. TWIC covers international and stronger events, so many club and local tournaments aren't in it. Check the number, or try your online account.`
-          : `We couldn't find <b>${esc(state.username)}</b> on ${PLATFORM_LABEL[platform]}. Check the spelling and try again.`
+          ? `FIDE ID <b>${esc(username)}</b> doesn't appear in any decisive game in ${TWIC_LINK} since 2012. TWIC covers international and stronger events, so many club and local tournaments aren't in it. Check the number, or try your online account.`
+          : `We couldn't find <b>${esc(username)}</b> on ${PLATFORM_LABEL[platform]}. Check the spelling and try again.`
       }</p></div></div>`;
     $<HTMLInputElement>('#username').classList.add('shake');
     setTimeout(() => $('#username').classList.remove('shake'), 600);
@@ -361,9 +371,9 @@ function showResult(r: SearchResult, error?: string) {
     const msg =
       error ??
       (r.outcome === 'no-wins'
-        ? `<b>${esc(r.user?.name ?? state.username)}</b> has no recorded wins in ${fmtText} yet. Win a game and come back!`
+        ? `<b>${esc(r.user?.name ?? username)}</b> has no recorded wins in ${fmtText} yet. Win a game and come back!`
         : platform === 'otb'
-          ? `No chain of wins in TWIC's archive leads from <b>${esc(r.user?.name ?? state.username)}</b> to ${esc(star.short)} in ${fmtText}. Try <b>Any</b> time control, or another boss.`
+          ? `No chain of wins in TWIC's archive leads from <b>${esc(r.user?.name ?? username)}</b> to ${esc(star.short)} in ${fmtText}. Try <b>Any</b> time control, or another boss.`
           : `Our scouts climbed through ${r.explored} players and still couldn't reach ${esc(star.short)}. Try <b>Any</b> time control, or another boss.`);
     box.innerHTML = `<div class="sad"><div class="sad-art bobble">${starArt(star.id)}</div>
       <div><div class="number inf">∞</div><h2>${r.outcome === 'no-wins' ? 'The Pacifist' : 'Lost in the clouds'}</h2><p>${msg}</p></div></div>${missing}`;
@@ -374,19 +384,19 @@ function showResult(r: SearchResult, error?: string) {
   const n = r.number;
   const [emoji, tier] = TIERS[Math.min(n, TIERS.length - 1)];
   const chainHtml = r.hops.length
-    ? `<div class="chain">${personChip(r.hops[0].winner, 'you')}${r.hops
+    ? `<div class="chain">${personChip(r.hops[0].winner, platform, 'you')}${r.hops
         .map((h, i) =>
           hopArrow(h) +
           (i === r.hops.length - 1
             ? `<div class="person boss-end"><div class="person-art bobble dizzy">${starArt(star.id)}</div><div class="person-name">${esc(star.short)}</div></div>`
-            : personChip(h.loser)),
+            : personChip(h.loser, platform)),
         )
         .join('')}</div>`
     : '';
 
   box.innerHTML = `
     <div class="result-head">
-      <p class="kicker">${esc(r.user?.name ?? state.username)}'s ${esc(star.short)} Number · ${PLATFORM_LABEL[platform]} · ${fmtText}</p>
+      <p class="kicker">${esc(r.user?.name ?? username)}'s ${esc(star.short)} Number · ${PLATFORM_LABEL[platform]} · ${fmtText}</p>
       <div class="burst"><div class="number" id="big-number">?</div></div>
       <div class="tier"><span>${emoji}</span> ${tier}</div>
     </div>
@@ -408,7 +418,7 @@ function showResult(r: SearchResult, error?: string) {
 
   // Render the image card straight away, so the share sheet opens instantly on click
   // (Safari only allows sharing very shortly after the tap).
-  const kicker = `${r.user?.name ?? state.username}'s ${star.short} Number · ${PLATFORM_LABEL[platform]} · ${fmtText}`;
+  const kicker = `${r.user?.name ?? username}'s ${star.short} Number · ${PLATFORM_LABEL[platform]} · ${fmtText}`;
   const card = renderShareCard({ star, number: n, tierEmoji: emoji, tier, kicker, hops: r.hops, formatEmoji: FORMAT_EMOJI, siteUrl: SITE_URL, platform })
     .then((blob) => new File([blob], `my-${star.id}-number.png`, { type: 'image/png' }));
   card.catch((e) => console.error('Share card failed', e));
