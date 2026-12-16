@@ -7,7 +7,7 @@ A playful little web app that tells you how many wins separate you from Magnus C
 - **2**: you beat someone who beat the boss
 - …and so on
 
-Pick a boss, a platform (Lichess or Chess.com) and a time control, enter your username, and the app shows you the chain of wins. Every link is a real game you can click.
+Pick a boss, an arena (Lichess, Chess.com or over the board) and a time control, then enter your username or FIDE ID. The app shows you the chain of wins, and every link is a real game you can click.
 
 ## How it works
 
@@ -18,7 +18,19 @@ Searching the whole game graph live isn't possible from a browser: the Lichess a
 
 The search is breadth-first over a pruned graph, so the number it finds is the shortest chain *the scouts found*. A shorter one may exist.
 
-A GitHub Action (`.github/workflows/update-index.yml`) refreshes the index every Monday. It only fetches games newer than the last run, commits the data and redeploys.
+### Over the board
+
+Over-the-board chains come from [The Week in Chess](https://theweekinchess.com/) (TWIC), Mark Crowther's weekly archive of international games, used with his permission for this free, non-commercial site. FIDE has no games API.
+
+1. `scripts/fetch-twic.ts` downloads each new TWIC issue (PGN downloads start at issue 920, June 2012). From every **decisive** game with both players' FIDE IDs it keeps only the result: date, time control, winner, loser, names, titles, ratings and event. Game scores are never stored. Online and variant events are skipped (chess.com/Lichess events, Titled Tuesday, Chess960…). The results live in `otb/twic/<issue>.tsv.gz`, which is committed.
+2. `scripts/build-otb.ts` runs a breadth-first search backwards from every boss with a FIDE ID, through every decisive game, per time control. The result is the *exact* shortest chain within TWIC for every player, written to `public/data/otb/` in small shards keyed by FIDE ID. That folder is generated at deploy time and not committed.
+3. In the browser, a lookup only reads the shards for the players along the chain, so it's instant. TWIC has no page per game, so each link in the chain shows the event and date instead (hover for the TWIC issue).
+
+Time controls follow FIDE: up to 10 minutes is blitz, under 60 minutes is rapid, anything longer is classical. Players who only play club or local events that TWIC doesn't cover won't be found.
+
+### Refreshes
+
+A GitHub Action (`.github/workflows/update-index.yml`) runs every Monday. It fetches online games newer than the last run and any new TWIC issue, commits the data, and redeploys. The deploy workflow rebuilds the OTB lookup.
 
 ## Development
 
@@ -27,6 +39,8 @@ npm install
 npm run dev           # http://localhost:5173
 npm run build         # static site in dist/
 npm run build-index   # refresh the index (incremental); add --star=magnus or --platform=lichess to narrow it
+npm run fetch-twic    # download new TWIC issues (the first run backfills ~750 issues, about 20 minutes)
+npm run build-otb     # build public/data/otb from them (needed once before `npm run dev` for OTB mode)
 ```
 
 ## Deploying to GitHub Pages
@@ -40,14 +54,10 @@ The Vite base path is relative, so it works at `https://<you>.github.io/<repo>/`
 
 ## Adding a boss
 
-1. Add an entry to `STARS` in `src/stars.ts` with their verified handles (only titled or official accounts).
+1. Add an entry to `STARS` in `src/stars.ts` with their verified handles (only titled or official accounts) and FIDE ID, if they have one.
 2. Give them a look in `src/art/stars-art.ts` (skin, hair style, outfit, props…).
-3. Run `npm run build-index -- --star=<id>`.
-
-## Roadmap
-
-- **OTB / FIDE ID mode.** FIDE has no games API. Likely options are processing TWIC's weekly PGN archive in the Action, or reading FIDE rating-calculation pages.
+3. Run `npm run build-index -- --star=<id>` for the online index. The OTB lookup picks them up on the next deploy.
 
 ---
 
-Fan-made for fun. Not affiliated with Lichess, Chess.com, FIDE or any player. Caricatures are illustrations, not likenesses.
+Fan-made for fun. Not affiliated with Lichess, Chess.com, FIDE, TWIC or any player. Caricatures are illustrations, not likenesses. Over-the-board results from The Week in Chess by Mark Crowther, used with thanks.

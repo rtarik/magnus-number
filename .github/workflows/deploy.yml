@@ -27,6 +27,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Build the over-the-board lookup from the stored TWIC results
+        run: npm run build-otb
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

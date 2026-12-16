@@ -1,15 +1,16 @@
-import type { Format, FormatChoice, Platform, Star, StarIndex } from '../stars';
+import type { Format, FormatChoice, OnlinePlatform, Platform, Star, StarIndex } from '../stars';
 import { chesscom } from './chesscom';
 import { setHttpEmitter } from './http';
 import { lichess } from './lichess';
+import { findOtbNumber } from './otb';
 import type { Emit, Hop, PlatformAdapter, PlayerRef, SearchResult, Victim } from './types';
 
-const ADAPTERS: Record<Platform, PlatformAdapter> = { lichess, chesscom };
+const ADAPTERS: Record<OnlinePlatform, PlatformAdapter> = { lichess, chesscom };
 
 const MAX_DEPTH = 7;
 
 const indexCache = new Map<string, Promise<StarIndex | null>>();
-export function loadIndex(platform: Platform, starId: string): Promise<StarIndex | null> {
+export function loadIndex(platform: OnlinePlatform, starId: string): Promise<StarIndex | null> {
   const key = `${platform}/${starId}`;
   if (!indexCache.has(key))
     indexCache.set(
@@ -58,6 +59,7 @@ export interface SearchParams {
 }
 
 export async function findNumber({ platform, star, format, username, signal, emit }: SearchParams): Promise<SearchResult> {
+  if (platform === 'otb') return findOtbNumber({ star, format, fideId: username, emit });
   setHttpEmitter(emit);
   const api = ADAPTERS[platform];
   const handles = (star.handles[platform] ?? []).map((h) => h.toLowerCase());

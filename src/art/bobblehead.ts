@@ -7,7 +7,8 @@ export type Eyes = 'dot' | 'big' | 'sleepy';
 export type Brows = 'flat' | 'raised' | 'smug' | 'thick' | 'none';
 export type Mouth = 'smirk' | 'grin' | 'smile' | 'calm' | 'open' | 'wobbly';
 export type Outfit = 'tshirt' | 'blazer' | 'hoodie' | 'jacket';
-export type Extra = 'crown' | 'headset' | 'tiara' | 'lightning' | 'snow' | 'sword' | 'book' | 'sparkles' | 'glasses' | 'cap' | 'beanie' | 'tie' | 'stubble' | 'beard';
+export type Extra = 'crown' | 'headset' | 'tiara' | 'lightning' | 'snow' | 'sword' | 'book' | 'sparkles' | 'glasses' | 'cap' | 'beanie' | 'tie' | 'stubble' | 'beard'
+  | 'trophy' | 'flame' | 'tulip' | 'play' | 'queen' | 'chefhat';
 
 export interface Look {
   skin: string;
@@ -193,6 +194,9 @@ function headProps(l: Look): string {
     s += `<path d="M42,108 C34,20 166,20 158,108" fill="none" stroke="${INK}" stroke-width="10" stroke-linecap="round"/>
       <rect x="28" y="94" width="20" height="38" rx="9" fill="#ef476f" ${S}/><rect x="152" y="94" width="20" height="38" rx="9" fill="#ef476f" ${S}/>
       <path d="M38,130 C40,152 58,160 76,156" fill="none" stroke="${INK}" stroke-width="5" stroke-linecap="round"/><circle cx="80" cy="155" r="7" fill="${INK}"/>`;
+  if (x.includes('chefhat'))
+    s += `<g transform="rotate(-6 100 40)"><path d="M58,52 C40,46 40,14 62,14 C64,-6 92,-12 100,4 C110,-12 138,-6 138,14 C160,14 160,46 142,52 Z" fill="#fff" ${S}/>
+      <rect x="58" y="44" width="84" height="20" rx="5" fill="#fff" ${S}/><path d="M80,30 L82,44 M100,26 L100,44 M120,30 L118,44" stroke="#dee2e6" stroke-width="3"/></g>`;
   if (x.includes('cap'))
     s += `<path d="M42,84 C40,30 160,30 158,84 Z" fill="${l.accent ?? '#3a86ff'}" ${S}/><path d="M96,78 L176,80 C176,92 128,92 96,88 Z" fill="${shade(l.accent ?? '#3a86ff', -0.15)}" ${S}/><circle cx="100" cy="40" r="5" fill="${INK}"/>`;
   if (x.includes('beanie'))
@@ -215,6 +219,22 @@ function floatProps(l: Look): string {
   if (x.includes('sparkles'))
     for (const [cx, cy, r, d] of [[172, 14, 11, 0], [28, 40, 8, 1], [180, 80, 6, 2]])
       s += `<path class="float d${d}" d="M${cx},${cy - r} Q${cx + 2},${cy - 2} ${cx + r},${cy} Q${cx + 2},${cy + 2} ${cx},${cy + r} Q${cx - 2},${cy + 2} ${cx - r},${cy} Q${cx - 2},${cy - 2} ${cx},${cy - r} Z" fill="#ffd166" ${S}/>`;
+  if (x.includes('trophy'))
+    s += `<g class="float"><path d="M150,4 L184,4 L182,26 C180,38 172,44 167,44 C162,44 154,38 152,26 Z" fill="#ffd166" ${S}/>
+      <path d="M152,10 C140,10 140,26 154,28 M182,10 C194,10 194,26 180,28" fill="none" ${S}/>
+      <rect x="163" y="44" width="8" height="10" fill="#ffd166" ${S}/><rect x="154" y="54" width="26" height="9" rx="3" fill="#8d5524" ${S}/></g>`;
+  if (x.includes('flame'))
+    s += `<g class="float"><path d="M168,66 C148,62 144,40 154,26 C156,36 162,38 164,34 C160,20 168,6 180,0 C178,14 196,26 190,48 C188,60 180,66 168,66 Z" fill="#fb5607" ${S}/>
+      <path d="M168,60 C160,58 158,48 164,40 C166,46 170,46 172,42 C178,48 180,58 168,60 Z" fill="#ffd166"/></g>`;
+  if (x.includes('tulip'))
+    s += `<g class="float"><path d="M168,40 C170,54 166,66 160,76" fill="none" stroke="#2a9d8f" stroke-width="5" stroke-linecap="round"/>
+      <path d="M166,62 C176,52 186,54 188,58 C182,66 174,66 166,62 Z" fill="#43aa8b" ${S}/>
+      <path d="M152,14 L160,24 L168,8 L176,24 L184,14 C186,34 180,44 168,44 C156,44 150,34 152,14 Z" fill="#fb5607" ${S}/></g>`;
+  if (x.includes('play'))
+    s += `<g class="float"><rect x="142" y="6" width="50" height="36" rx="11" fill="#ef233c" ${S}/><path d="M161,15 L177,24 L161,33 Z" fill="#fff"/></g>`;
+  if (x.includes('queen'))
+    s += `<g class="float d1" transform="rotate(-28 170 40)"><path d="M156,20 L161,34 L166,16 L170,32 L174,16 L179,34 L184,20 L180,48 L160,48 Z" fill="#fff" ${S}/>
+      <rect x="154" y="48" width="32" height="10" rx="4" fill="#fff" ${S}/><circle cx="170" cy="10" r="4" fill="#fff" ${S}/></g>`;
   return s;
 }
 

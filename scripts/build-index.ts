@@ -19,7 +19,7 @@ import {
   lichessFormat,
   type Evidence,
   type Format,
-  type Platform,
+  type OnlinePlatform as Platform,
   type Star,
   type StarIndex,
 } from '../src/stars.ts';
@@ -40,7 +40,15 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function politeFetch(url: string, headers: Record<string, string> = {}): Promise<Response> {
   for (let attempt = 0; attempt < 6; attempt++) {
-    const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers } });
+    let res: Response;
+    try {
+      res = await fetch(url, { headers: { 'User-Agent': UA, ...headers } });
+    } catch (e) {
+      // Dropped connections (ECONNRESET, timeouts) happen on long runs: back off and retry.
+      console.log(`  network error on ${new URL(url).host} (${(e as Error).cause ?? e}), retrying…`);
+      await sleep(5_000 * (attempt + 1));
+      continue;
+    }
     if (res.status === 429) {
       console.log(`  429 from ${new URL(url).host}, waiting 60s…`);
       await sleep(60_000);
@@ -51,6 +59,24 @@ async function politeFetch(url: string, headers: Record<string, string> = {}): P
       continue;
     }
     return res;
+  }
+  throw new Error(`Gave up on ${url}`);
+}
+
+/** Fetch + parse JSON, retrying when the connection drops mid-body. Null for 4xx (e.g. 404). */
+async function politeJSON<T>(url: string): Promise<T | null> {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const res = await politeFetch(url);
+    if (!res.ok) {
+      console.log(`  ${url}: HTTP ${res.status}`);
+      return null;
+    }
+    try {
+      return (await res.json()) as T;
+    } catch (e) {
+      console.log(`  body of ${new URL(url).pathname} dropped (${(e as Error).cause ?? e}), retrying…`);
+      await sleep(5_000 * (attempt + 1));
+    }
   }
   throw new Error(`Gave up on ${url}`);
 }
@@ -98,6 +124,7 @@ async function scanLichess(idx: StarIndex, handle: string) {
   let newest = idx.cursor[handle] ?? 0;
   let until: number | null = null;
   let lastLog = 0;
+  let drops = 0;
 
   for (;;) {
     const url =
@@ -113,32 +140,43 @@ async function scanLichess(idx: StarIndex, handle: string) {
     let oldest = Infinity;
     const decoder = new TextDecoder();
     let buf = '';
-    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-      buf += decoder.decode(chunk, { stream: true });
-      let nl: number;
-      while ((nl = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (!line) continue;
-        const g = JSON.parse(line);
-        n++;
-        newest = Math.max(newest, g.createdAt);
-        oldest = Math.min(oldest, g.createdAt);
-        if (g.variant !== 'standard' || !g.winner) continue;
-        const fmt = lichessFormat(g.speed);
-        if (!fmt) continue;
-        const white = g.players.white.user;
-        const black = g.players.black.user;
-        if (!white || !black) continue; // anonymous / AI
-        const starColor = white.id === me ? 'white' : black.id === me ? 'black' : null;
-        if (!starColor || g.winner === starColor) continue;
-        const winner = starColor === 'white' ? g.players.black : g.players.white;
-        record(idx, winner.user.name, fmt, [`https://lichess.org/${g.id}`, Math.floor(g.createdAt / 1000), winner.rating ?? 0]);
+    try {
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        buf += decoder.decode(chunk, { stream: true });
+        let nl: number;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          const g = JSON.parse(line);
+          n++;
+          newest = Math.max(newest, g.createdAt);
+          oldest = Math.min(oldest, g.createdAt);
+          if (g.variant !== 'standard' || !g.winner) continue;
+          const fmt = lichessFormat(g.speed);
+          if (!fmt) continue;
+          const white = g.players.white.user;
+          const black = g.players.black.user;
+          if (!white || !black) continue; // anonymous / AI
+          const starColor = white.id === me ? 'white' : black.id === me ? 'black' : null;
+          if (!starColor || g.winner === starColor) continue;
+          const winner = starColor === 'white' ? g.players.black : g.players.white;
+          record(idx, winner.user.name, fmt, [`https://lichess.org/${g.id}`, Math.floor(g.createdAt / 1000), winner.rating ?? 0]);
+        }
+        if (Date.now() - lastLog > 5000) {
+          lastLog = Date.now();
+          console.log(`  …${total + n} games`);
+        }
       }
-      if (Date.now() - lastLog > 5000) {
-        lastLog = Date.now();
-        console.log(`  …${total + n} games`);
-      }
+    } catch (e) {
+      // The connection dropped mid-stream: carry on below the oldest game read so far.
+      // Re-reading a game is harmless, since record() keeps the earliest win.
+      if (++drops > 10) throw e;
+      console.log(`  stream dropped after ${total + n} games (${(e as Error).cause ?? e}), resuming…`);
+      total += n;
+      if (oldest < Infinity) until = oldest - 1;
+      await sleep(5_000);
+      continue;
     }
     total += n;
     if (n === 0) break;
@@ -153,12 +191,9 @@ async function scanLichess(idx: StarIndex, handle: string) {
 
 async function scanChesscom(idx: StarIndex, handle: string) {
   const me = handle.toLowerCase();
-  const res = await politeFetch(`https://api.chess.com/pub/player/${me}/games/archives`);
-  if (!res.ok) {
-    console.log(`  chess.com ${handle}: HTTP ${res.status}, skipping`);
-    return;
-  }
-  const { archives } = (await res.json()) as { archives: string[] };
+  const list = await politeJSON<{ archives: string[] }>(`https://api.chess.com/pub/player/${me}/games/archives`);
+  if (!list) return;
+  const { archives } = list;
   const cursor = idx.cursor[handle] ?? 0;
   const cursorMonth = cursor ? new Date(cursor).toISOString().slice(0, 7) : '0000-00';
   let newest = cursor;
@@ -166,12 +201,9 @@ async function scanChesscom(idx: StarIndex, handle: string) {
   for (const url of archives) {
     const [y, m] = url.split('/').slice(-2);
     if (`${y}-${m}` < cursorMonth) continue;
-    const r = await politeFetch(url);
-    if (!r.ok) {
-      console.log(`  ${url}: HTTP ${r.status}`);
-      continue;
-    }
-    const { games } = (await r.json()) as { games: any[] };
+    const month = await politeJSON<{ games: any[] }>(url);
+    if (!month) continue;
+    const { games } = month;
     for (const g of games) {
       const endMs = g.end_time * 1000;
       if (endMs <= cursor) continue;
@@ -198,21 +230,21 @@ async function scanChesscom(idx: StarIndex, handle: string) {
 // Bosses with only a handful of conquerors (e.g. Judit, who rarely plays online) can't be reached
 // by climbing towards strong players. For them we also store everyone who beat a conqueror.
 
-const RING2_MAX_CONQUERORS = 150;
+const RING2_MAX_CONQUERORS = 60; // Judit (4) and Ding (48) need it; bosses above this are reachable by climbing
 const RING2_MONTHS = 36;
 
 async function buildRing2Chesscom(idx: StarIndex, handles: string[]) {
   const ring2: NonNullable<StarIndex['ring2']> = {};
   const skip = new Set([...handles.map((h) => h.toLowerCase()), ...Object.keys(idx.conquerors)]);
   for (const [ckey, c] of Object.entries(idx.conquerors)) {
-    const res = await politeFetch(`https://api.chess.com/pub/player/${ckey}/games/archives`);
-    if (!res.ok) continue;
-    const { archives } = (await res.json()) as { archives: string[] };
+    const list = await politeJSON<{ archives: string[] }>(`https://api.chess.com/pub/player/${ckey}/games/archives`);
+    if (!list) continue;
+    const { archives } = list;
     let n = 0;
     for (const url of archives.slice(-RING2_MONTHS)) {
-      const r = await politeFetch(url);
-      if (!r.ok) continue;
-      const { games } = (await r.json()) as { games: any[] };
+      const month = await politeJSON<{ games: any[] }>(url);
+      if (!month) continue;
+      const { games } = month;
       for (const g of games) {
         if (g.rules !== 'chess') continue;
         const fmt = chesscomFormat(g.time_class);

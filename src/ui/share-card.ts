@@ -2,7 +2,7 @@
 // as a file or downloaded. Uses the page's Fredoka font and the same bobblehead SVGs.
 import { playerArt, starArt } from '../art/stars-art';
 import type { Hop } from '../engine/types';
-import type { Star } from '../stars';
+import type { Platform, Star } from '../stars';
 
 const INK = '#2b2d42';
 const SUN = '#ffd166';
@@ -20,6 +20,7 @@ export interface CardData {
   hops: Hop[];
   formatEmoji: Record<string, string>;
   siteUrl: string;
+  platform: Platform;
 }
 
 function svgImage(svg: string): Promise<HTMLImageElement> {
@@ -69,13 +70,13 @@ export async function renderShareCard(d: CardData): Promise<Blob> {
   const items: Item[] = [];
   if (d.hops.length) {
     const first = d.hops[0].winner;
-    items.push({ kind: 'node', img: await svgImage(playerArt(first.id, first.title)), name: first.name, rating: first.rating, you: true });
+    items.push({ kind: 'node', img: await svgImage(playerArt(first.id, first.title, d.platform)), name: first.name, rating: first.rating, you: true });
     for (let i = 0; i < d.hops.length; i++) {
       const h = d.hops[i];
       const when = new Date(h.at * 1000).toLocaleDateString('en', { year: 'numeric', month: 'short' });
       items.push({ kind: 'arrow', format: `${d.formatEmoji[h.format] ?? ''} ${h.format}`, when });
       if (i === d.hops.length - 1) items.push({ kind: 'node', img: await svgImage(starArt(d.star.id)), name: d.star.short, boss: true });
-      else items.push({ kind: 'node', img: await svgImage(playerArt(h.loser.id, h.loser.title)), name: h.loser.name, rating: h.loser.rating });
+      else items.push({ kind: 'node', img: await svgImage(playerArt(h.loser.id, h.loser.title, d.platform)), name: h.loser.name, rating: h.loser.rating });
     }
   }
 

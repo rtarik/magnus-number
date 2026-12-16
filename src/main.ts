@@ -1,8 +1,10 @@
 import './style.css';
 import { playerArt, starArt } from './art/stars-art';
+import { otbManifest } from './engine/otb';
+import { OTB_FORMATS, type OtbManifest } from './engine/otb-types';
 import { findNumber } from './engine/search';
 import type { Hop, PlayerRef, SearchResult } from './engine/types';
-import { FORMATS, PLATFORM_LABEL, STARS, type FormatChoice, type Platform, type Star } from './stars';
+import { FORMATS, GROUPS, onPlatform, PLATFORM_LABEL, STARS, type FormatChoice, type Platform, type Star } from './stars';
 import { burstConfetti, spinNumber } from './ui/effects';
 import { renderShareCard } from './ui/share-card';
 
@@ -13,13 +15,22 @@ const SITE_URL = new URL('.', location.href).href;
 
 const params = new URLSearchParams(location.search);
 const state = {
-  star: STARS.find((s) => s.id === params.get('star')) ?? STARS[0],
-  platform: (params.get('platform') === 'chesscom' ? 'chesscom' : 'lichess') as Platform,
+  star: STARS.find((s) => s.id === params.get('star')) ?? STARS.find((s) => s.id === 'magnus')!,
+  platform: ((['lichess', 'chesscom', 'otb'] as const).find((p) => p === params.get('platform')) ?? 'lichess') as Platform,
   format: (FORMATS.find((f) => f.id === params.get('format'))?.id ?? 'all') as FormatChoice,
   username: params.get('user') ?? '',
   running: null as AbortController | null,
 };
-if (!state.star.handles[state.platform]) state.platform = 'chesscom';
+if (!onPlatform(state.star, state.platform)) state.platform = availableOn(state.star)[0];
+
+let otbStats: OtbManifest | null = null;
+
+function availableOn(star: Star): Platform[] {
+  return (['lichess', 'chesscom', 'otb'] as const).filter((p) => onPlatform(star, p));
+}
+/** "on Lichess" / "over the board" */
+const where = (p: Platform) => (p === 'otb' ? 'over the board' : `on ${PLATFORM_LABEL[p]}`);
+const TWIC_LINK = '<a href="https://theweekinchess.com/" target="_blank" rel="noopener">The Week in Chess</a>';
 
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -38,6 +49,7 @@ $('#app').innerHTML = `
         <div class="bubble" id="bubble"></div>
         <div class="boss-art bobble" id="boss-art"></div>
         <div class="boss-plate"><strong id="boss-name"></strong><span id="boss-nick"></span></div>
+        <div class="plays" id="boss-plays"></div>
       </div>
 
       <form class="panel" id="quest" autocomplete="off">
@@ -46,9 +58,9 @@ $('#app').innerHTML = `
 
         <h2><span class="step">2</span> Pick your arena</h2>
         <div class="tabs" id="platforms">
-          <button type="button" data-platform="lichess">♞ Lichess</button>
-          <button type="button" data-platform="chesscom">♟ Chess.com</button>
-          <button type="button" disabled title="Over-the-board via FIDE ID: coming soon">🏛️ OTB <small>soon</small></button>
+          <button type="button" data-platform="lichess"><i class="dot lichess"></i>Lichess</button>
+          <button type="button" data-platform="chesscom"><i class="dot chesscom"></i>Chess.com</button>
+          <button type="button" data-platform="otb"><i class="dot otb"></i>Over the board</button>
         </div>
 
         <h2><span class="step">3</span> Time control</h2>
@@ -56,7 +68,7 @@ $('#app').innerHTML = `
 
         <h2><span class="step">4</span> Who are you?</h2>
         <div class="go-row">
-          <input id="username" name="username" placeholder="your username" spellcheck="false" required />
+          <input id="username" name="username" placeholder="your username" spellcheck="false" autocapitalize="off" required />
           <button class="go" type="submit">Find my number <span aria-hidden="true">→</span></button>
         </div>
         <p class="hint" id="hint"></p>
@@ -87,11 +99,17 @@ $('#app').innerHTML = `
         from <i>your</i> best wins to <i>their</i> best wins until it reaches someone on that list. Every link in the chain is a real
         game you can click. The climb follows the strongest wins, so it finds a short chain fast, though a shorter one may still exist.
       </p>
+      <p class="fine">
+        <b>Over the board</b>, enter your FIDE ID. The chains come from every decisive game published in ${TWIC_LINK} since 2012:
+        thousands of international events every week, compiled by Mark Crowther. Those chains are exact: the shortest possible within
+        that archive. Club and local events TWIC doesn't cover won't count.
+      </p>
     </section>
   </main>
 
   <footer>
     <p>Fan-made for fun. Not affiliated with Lichess, Chess.com, FIDE or any player. Caricatures are illustrations, not likenesses.</p>
+    <p>Over-the-board results from ${TWIC_LINK} by Mark Crowther, used with thanks.</p>
     <p id="freshness"></p>
   </footer>
 `;
@@ -115,6 +133,9 @@ function renderBoss() {
   $('#boss-art').style.setProperty('--accent', s.accent);
   $('#boss-name').textContent = s.name;
   $('#boss-nick').textContent = s.nickname;
+  $('#boss-plays').innerHTML =
+    '<span class="plays-label">Plays on</span>' +
+    availableOn(s).map((p) => `<span class="pill ${p}">${PLATFORM_LABEL[p]}</span>`).join('');
   const bubble = $('#bubble');
   bubble.textContent = s.tagline;
   bubble.classList.remove('pop');
@@ -123,30 +144,52 @@ function renderBoss() {
 }
 
 function renderRoster() {
-  $('#roster').innerHTML = STARS.map((s) => {
-    const here = !!s.handles[state.platform];
-    return `<button type="button" class="card ${s.id === state.star.id ? 'active' : ''} ${here ? '' : 'away'}" data-star="${s.id}" style="--accent:${s.accent}" title="${esc(s.name)}${here ? '' : ` (only on ${PLATFORM_LABEL[state.platform === 'lichess' ? 'chesscom' : 'lichess']})`}">
+  $('#roster').innerHTML = GROUPS.map(
+    (g) =>
+      `<div class="roster-label">${g.label}</div>` +
+      STARS.filter((s) => s.group === g.id)
+        .map((s) => {
+          const on = availableOn(s);
+          return `<button type="button" class="card ${s.id === state.star.id ? 'active' : ''}" data-star="${s.id}" style="--accent:${s.accent}" title="${esc(s.name)}: ${on.map((p) => PLATFORM_LABEL[p]).join(', ')}">
       <div class="card-art">${starArt(s.id)}</div>
       <span class="card-name">${esc(s.short)}</span>
-      ${here ? '' : `<span class="away-tag">${state.platform === 'lichess' ? 'Chess.com only' : 'Lichess only'}</span>`}
     </button>`;
-  }).join('');
+        })
+        .join(''),
+  ).join('');
 }
 
 function renderControls() {
   document.querySelectorAll<HTMLButtonElement>('#platforms [data-platform]').forEach((b) => {
     b.classList.toggle('active', b.dataset.platform === state.platform);
-    b.disabled = !state.star.handles[b.dataset.platform as Platform];
+    const p = b.dataset.platform as Platform;
+    b.disabled = !onPlatform(state.star, p);
+    b.title = b.disabled ? `${state.star.short} ${p === 'otb' ? 'has no over-the-board games in the archive' : `doesn't play on ${PLATFORM_LABEL[p]}`}` : '';
   });
   const fmts = FORMATS.filter((f) => f.platforms.includes(state.platform));
-  if (!fmts.some((f) => f.id === state.format)) state.format = 'all';
+  // Over the board, a boss nobody has beaten in a time control (Kasparov in classical) can't be reached.
+  const unbeaten = (f: FormatChoice) => {
+    const c = state.platform === 'otb' && otbStats?.stars[state.star.id]?.conquerors;
+    return !!c && c[OTB_FORMATS.indexOf(f as (typeof OTB_FORMATS)[number])] === 0;
+  };
+  if (!fmts.some((f) => f.id === state.format) || unbeaten(state.format)) state.format = 'all';
   $('#formats').innerHTML = fmts
-    .map((f) => `<button type="button" class="chip ${f.id === state.format ? 'active' : ''}" data-format="${f.id}"><span>${f.emoji}</span>${f.label}</button>`)
+    .map((f) => {
+      const off = unbeaten(f.id);
+      return `<button type="button" class="chip ${f.id === state.format ? 'active' : ''}" data-format="${f.id}"${off ? ` disabled title="Nobody has beaten ${esc(state.star.short)} in ${f.label.toLowerCase()} in TWIC's archive"` : ''}><span>${f.emoji}</span>${f.label}</button>`;
+    })
     .join('');
   const input = $<HTMLInputElement>('#username');
-  input.placeholder = `your ${PLATFORM_LABEL[state.platform]} username`;
-  const handles = state.star.handles[state.platform] ?? [];
-  $('#hint').innerHTML = `${esc(state.star.short)} plays as ${handles.map((h) => `<b>${esc(h)}</b>`).join(', ')} on ${PLATFORM_LABEL[state.platform]}.`;
+  if (state.platform === 'otb') {
+    input.placeholder = 'your FIDE ID, e.g. 1503014';
+    input.inputMode = 'numeric';
+    $('#hint').innerHTML = `${esc(state.star.short)}'s FIDE ID is <b>${state.star.fide}</b>. Don't know yours? <a href="https://ratings.fide.com/" target="_blank" rel="noopener">Look it up on FIDE</a>.`;
+  } else {
+    input.placeholder = `your ${PLATFORM_LABEL[state.platform]} username`;
+    input.inputMode = 'text';
+    const handles = state.star.handles[state.platform] ?? [];
+    $('#hint').innerHTML = `${esc(state.star.short)} plays as ${handles.map((h) => `<b>${esc(h)}</b>`).join(', ')} on ${PLATFORM_LABEL[state.platform]}.`;
+  }
 }
 
 function renderAll() {
@@ -161,7 +204,7 @@ $('#roster').addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-star]');
   if (!btn) return;
   state.star = STARS.find((s) => s.id === btn.dataset.star)!;
-  if (!state.star.handles[state.platform]) state.platform = state.platform === 'lichess' ? 'chesscom' : 'lichess';
+  if (!onPlatform(state.star, state.platform)) state.platform = availableOn(state.star)[0];
   renderAll();
 });
 
@@ -175,15 +218,22 @@ $('#platforms').addEventListener('click', (e) => {
 
 $('#formats').addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-format]');
-  if (!btn) return;
+  if (!btn || btn.disabled) return;
   state.format = btn.dataset.format as FormatChoice;
   renderControls();
 });
 
 $('#quest').addEventListener('submit', (e) => {
   e.preventDefault();
-  const name = $<HTMLInputElement>('#username').value.trim();
+  const input = $<HTMLInputElement>('#username');
+  const name = input.value.trim();
   if (!name) return;
+  if (state.platform === 'otb' && !/^\d{3,10}$/.test(name)) {
+    $('#hint').innerHTML = '🏛️ A FIDE ID is a number, like <b>1503014</b>. <a href="https://ratings.fide.com/" target="_blank" rel="noopener">Find yours on FIDE</a>.';
+    input.classList.add('shake');
+    setTimeout(() => input.classList.remove('shake'), 600);
+    return;
+  }
   state.username = name;
   run();
 });
@@ -196,7 +246,7 @@ const FORMAT_EMOJI = Object.fromEntries(FORMATS.map((f) => [f.id, f.emoji]));
 
 function personChip(p: PlayerRef, extra = '') {
   return `<div class="person ${extra}">
-    <div class="person-art bobble">${playerArt(p.id, p.title)}</div>
+    <div class="person-art bobble">${playerArt(p.id, p.title, state.platform)}</div>
     <div class="person-name">${esc(p.name)}</div>
     ${p.rating ? `<div class="person-rating">${p.rating}</div>` : ''}
   </div>`;
@@ -234,7 +284,10 @@ async function run() {
         if (ev.type === 'status') ticker.textContent = ev.text;
         if (ev.type === 'waiting') ticker.textContent = `⏳ The ${PLATFORM_LABEL[platform]} servers asked us to slow down. Waiting ${ev.seconds}s…`;
         if (ev.type === 'scout') {
-          ticker.innerHTML = `🔭 Level ${ev.depth}: scouting <b>${esc(ev.player.name)}</b>${ev.player.rating ? ` (${ev.player.rating})` : ''}'s best wins…`;
+          ticker.innerHTML =
+            platform === 'otb'
+              ? `🏛️ Following the chain through <b>${esc(ev.player.name)}</b>…`
+              : `🔭 Level ${ev.depth}: scouting <b>${esc(ev.player.name)}</b>${ev.player.rating ? ` (${ev.player.rating})` : ''}'s best wins…`;
           if (!shown.has(ev.player.id)) {
             shown.add(ev.player.id);
             const el = document.createElement('div');
@@ -271,11 +324,13 @@ const TIERS: [string, string][] = [
 
 function hopArrow(h: Hop) {
   const when = new Date(h.at * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short' });
-  return `<a class="hop" href="${esc(h.url)}" target="_blank" rel="noopener">
-    <span class="hop-verb">beat</span>
+  const inner = `<span class="hop-verb">beat</span>
     <span class="hop-arrow">➜</span>
-    <span class="hop-meta">${FORMAT_EMOJI[h.format] ?? ''} ${h.format} · ${when} ↗</span>
-  </a>`;
+    <span class="hop-meta">${FORMAT_EMOJI[h.format] ?? ''} ${h.format} · ${when}${h.url ? ' ↗' : ''}</span>
+    ${h.event ? `<span class="hop-event">${esc(h.event)}</span>` : ''}`;
+  // Over the board there's no page per game: show where it was played, credit TWIC on hover.
+  if (!h.url) return `<div class="hop static" title="${esc(h.event ?? '')}${h.issue ? ` · reported in The Week in Chess #${h.issue}` : ''}">${inner}</div>`;
+  return `<a class="hop" href="${esc(h.url)}" target="_blank" rel="noopener" title="Open the game">${inner}</a>`;
 }
 
 function showResult(r: SearchResult, error?: string) {
@@ -287,7 +342,11 @@ function showResult(r: SearchResult, error?: string) {
 
   if (r.outcome === 'no-user') {
     box.innerHTML = `<div class="sad"><div class="sad-art bobble">${starArt(star.id)}</div>
-      <div><h2>Who?</h2><p>We couldn't find <b>${esc(state.username)}</b> on ${PLATFORM_LABEL[platform]}. Check the spelling and try again.</p></div></div>`;
+      <div><h2>Who?</h2><p>${
+        platform === 'otb'
+          ? `FIDE ID <b>${esc(state.username)}</b> doesn't appear in any decisive game in ${TWIC_LINK} since 2012. TWIC covers international and stronger events, so many club and local tournaments aren't in it. Check the number, or try your online account.`
+          : `We couldn't find <b>${esc(state.username)}</b> on ${PLATFORM_LABEL[platform]}. Check the spelling and try again.`
+      }</p></div></div>`;
     $<HTMLInputElement>('#username').classList.add('shake');
     setTimeout(() => $('#username').classList.remove('shake'), 600);
     box.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -303,7 +362,9 @@ function showResult(r: SearchResult, error?: string) {
       error ??
       (r.outcome === 'no-wins'
         ? `<b>${esc(r.user?.name ?? state.username)}</b> has no recorded wins in ${fmtText} yet. Win a game and come back!`
-        : `Our scouts climbed through ${r.explored} players and still couldn't reach ${esc(star.short)}. Try <b>Any</b> time control, or another boss.`);
+        : platform === 'otb'
+          ? `No chain of wins in TWIC's archive leads from <b>${esc(r.user?.name ?? state.username)}</b> to ${esc(star.short)} in ${fmtText}. Try <b>Any</b> time control, or another boss.`
+          : `Our scouts climbed through ${r.explored} players and still couldn't reach ${esc(star.short)}. Try <b>Any</b> time control, or another boss.`);
     box.innerHTML = `<div class="sad"><div class="sad-art bobble">${starArt(star.id)}</div>
       <div><div class="number inf">∞</div><h2>${r.outcome === 'no-wins' ? 'The Pacifist' : 'Lost in the clouds'}</h2><p>${msg}</p></div></div>${missing}`;
     box.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -336,7 +397,11 @@ function showResult(r: SearchResult, error?: string) {
       <button type="button" class="ghost" id="again">Try another boss</button>
     </div>
     ${missing}
-    <p class="fine">${n > 1 ? 'This is the shortest chain our scouts found. A shorter one may exist! ' : ''}Click any “beat” to see the game.</p>
+    <p class="fine">${
+      platform === 'otb'
+        ? `${n > 1 ? `This is the shortest chain in the archive. ` : ''}Over-the-board results from ${TWIC_LINK} by Mark Crowther.`
+        : `${n > 1 ? 'This is the shortest chain our scouts found. A shorter one may exist! ' : ''}Click any “beat” to see the game.`
+    }</p>
   `;
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   spinNumber($('#big-number'), n).then(() => burstConfetti(n <= 2 ? 160 : 90));
@@ -344,12 +409,12 @@ function showResult(r: SearchResult, error?: string) {
   // Render the image card straight away, so the share sheet opens instantly on click
   // (Safari only allows sharing very shortly after the tap).
   const kicker = `${r.user?.name ?? state.username}'s ${star.short} Number · ${PLATFORM_LABEL[platform]} · ${fmtText}`;
-  const card = renderShareCard({ star, number: n, tierEmoji: emoji, tier, kicker, hops: r.hops, formatEmoji: FORMAT_EMOJI, siteUrl: SITE_URL })
+  const card = renderShareCard({ star, number: n, tierEmoji: emoji, tier, kicker, hops: r.hops, formatEmoji: FORMAT_EMOJI, siteUrl: SITE_URL, platform })
     .then((blob) => new File([blob], `my-${star.id}-number.png`, { type: 'image/png' }));
   card.catch((e) => console.error('Share card failed', e));
 
   const chain = r.hops.length ? [r.hops[0].winner.name, ...r.hops.map((h, i) => (i === r.hops.length - 1 ? star.short : h.loser.name))].join(' → ') : '';
-  const text = `My ${star.short} Number is ${n} on ${PLATFORM_LABEL[platform]} (${fmtText}) ${emoji}\n${chain}\nFind yours: ${SITE_URL}`;
+  const text = `My ${star.short} Number is ${n} ${where(platform)} (${fmtText}) ${emoji}\n${chain}\nFind yours: ${SITE_URL}`;
 
   const download = async () => {
     const file = await card;
@@ -391,9 +456,14 @@ fetch(`${import.meta.env.BASE_URL}data/manifest.json`)
     if (!m) return;
     const dates = Object.values(m).flatMap((p) => Object.values(p as Record<string, { updatedAt: string }>).map((x) => x.updatedAt));
     const latest = dates.sort().pop();
-    if (latest) $('#freshness').textContent = `Hall of conquerors last refreshed ${new Date(latest).toLocaleDateString()}.`;
+    if (latest) $('#freshness').prepend(`Hall of conquerors last refreshed ${new Date(latest).toLocaleDateString()}. `);
   })
   .catch(() => {});
+otbManifest().then((m) => {
+  otbStats = m;
+  if (m && state.platform === 'otb') renderControls();
+  if (m) $('#freshness').append(`Over-the-board archive: TWIC ${m.issues[0]}–${m.issues[1]}, ${m.games.toLocaleString()} decisive games.`);
+});
 
 if (state.username && params.get('user')) run();
 

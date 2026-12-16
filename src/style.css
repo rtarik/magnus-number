@@ -110,12 +110,10 @@ main { max-width: 1160px; margin: 0 auto; padding: 12px 18px 40px; }
 }
 .card:hover { transform: translateY(-4px) rotate(-1deg); }
 .card.active { background: var(--accent); box-shadow: 4px 4px 0 var(--ink); transform: translateY(-3px); }
-.card.away { opacity: 0.55; }
 .card-art { width: 70px; height: 84px; }
 .card-art .head { animation: none; }
 .card:hover .card-art .head { transform-origin: 100px 175px; animation: wobble-fast .6s infinite; }
 .card-name { font-weight: 600; font-size: 15px; }
-.away-tag { position: absolute; top: 4px; right: 4px; font-size: 10px; background: var(--ink); color: #fff; border-radius: 8px; padding: 1px 5px; }
 
 .tabs { display: flex; gap: 10px; flex-wrap: wrap; }
 .tabs button, .chip {
@@ -198,7 +196,8 @@ main { max-width: 1160px; margin: 0 auto; padding: 12px 18px 40px; }
   flex: none; display: flex; flex-direction: column; align-items: center; text-decoration: none; padding: 6px 8px; border-radius: 12px;
   transition: background .15s;
 }
-.hop:hover { background: color-mix(in srgb, var(--sun) 45%, transparent); }
+.hop:not(.static):hover { background: color-mix(in srgb, var(--sun) 45%, transparent); }
+.hop.static { cursor: default; }
 .hop-verb { font-weight: 700; text-transform: uppercase; font-size: 13px; letter-spacing: 1px; color: var(--pink); }
 .hop-arrow { font-size: 34px; line-height: 1; }
 .hop-meta { font-size: 12px; white-space: nowrap; opacity: .8; }
@@ -249,10 +248,29 @@ footer p { margin: 4px 0; }
   .roster { grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .card-art { width: 56px; height: 68px; }
   .card-name { font-size: 13px; }
-  .away-tag { font-size: 8px; }
   .person { width: 88px; }
   .person-art { width: 76px; height: 92px; }
   .hop-arrow { font-size: 26px; }
   .tier { font-size: 19px; }
 }
 .warn { max-width: 640px; margin: 16px auto 0; padding: 10px 14px; border: 3px solid var(--ink); border-radius: 14px; background: #fff3bf; font-size: 15px; text-align: center; }
+
+/* roster groups */
+.roster-label { grid-column: 1 / -1; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; opacity: .6; margin: 6px 2px -4px; }
+.roster-label:first-child { margin-top: 0; }
+.hop-event { font-size: 11px; opacity: .7; max-width: 160px; text-align: center; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hint a, .fine a, footer a { color: inherit; }
+.chip:disabled { opacity: .4; cursor: not-allowed; transform: none; box-shadow: none; }
+
+/* where a boss plays: words in each platform's colour, matched by dots on the arena buttons */
+:root { --lichess: #3d3d3d; --chesscom: #81b64c; --otb: #e9b949; }
+.plays { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; margin-top: 12px; }
+.plays-label { font-size: 14px; font-weight: 500; opacity: .7; }
+.pill { font-size: 14px; font-weight: 600; padding: 4px 12px; border-radius: 999px; color: var(--ink); }
+.pill.lichess { background: var(--lichess); color: #fff; }
+.pill.chesscom { background: var(--chesscom); }
+.pill.otb { background: var(--otb); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+.dot.lichess { background: var(--lichess); }
+.dot.chesscom { background: var(--chesscom); }
+.dot.otb { background: var(--otb); }

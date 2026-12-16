@@ -14,6 +14,9 @@ export interface Hop {
   url: string;
   format: Format;
   at: number; // unix seconds
+  /** OTB only: the event the game was played at, and the TWIC issue that reported it */
+  event?: string;
+  issue?: number;
 }
 
 export interface Victim extends PlayerRef {

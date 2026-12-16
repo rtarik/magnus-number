@@ -9,6 +9,16 @@
    "conquerors": 442,
    "updatedAt": "2026-12-15T16:05:25.450Z",
    "games": 10820
+  },
+  "giri": {
+   "conquerors": 162,
+   "updatedAt": "2026-12-15T23:44:15.058Z",
+   "games": 2741
+  },
+  "rosen": {
+   "conquerors": 4548,
+   "updatedAt": "2026-12-16T01:05:55.054Z",
+   "games": 40308
   }
  },
  "chesscom": {
@@ -17,45 +27,70 @@
    "updatedAt": "2026-12-15T16:05:57.567Z",
    "games": 10247
   },
-  "hikaru": {
-   "conquerors": 1091,
-   "updatedAt": "2026-12-15T16:08:40.750Z",
-   "games": 72040
-  },
-  "alireza": {
-   "conquerors": 551,
-   "updatedAt": "2026-12-15T16:10:37.005Z",
-   "games": 38069
-  },
-  "fabiano": {
-   "conquerors": 507,
-   "updatedAt": "2026-12-15T16:11:44.924Z",
-   "games": 8090
+  "ding": {
+   "conquerors": 48,
+   "updatedAt": "2026-12-16T00:14:57.913Z",
+   "games": 1782
   },
   "gukesh": {
    "conquerors": 1049,
    "updatedAt": "2026-12-15T16:12:25.110Z",
    "games": 5736
   },
+  "sindarov": {
+   "conquerors": 174,
+   "updatedAt": "2026-12-15T23:42:24.034Z",
+   "games": 2016
+  },
+  "hikaru": {
+   "conquerors": 1091,
+   "updatedAt": "2026-12-15T16:08:40.750Z",
+   "games": 72040
+  },
+  "fabiano": {
+   "conquerors": 507,
+   "updatedAt": "2026-12-15T16:11:44.924Z",
+   "games": 8090
+  },
+  "alireza": {
+   "conquerors": 551,
+   "updatedAt": "2026-12-15T16:10:37.005Z",
+   "games": 38069
+  },
   "pragg": {
    "conquerors": 846,
    "updatedAt": "2026-12-15T16:13:46.518Z",
    "games": 10127
   },
-  "arjun": {
-   "conquerors": 1118,
-   "updatedAt": "2026-12-15T16:16:10.234Z",
-   "games": 39872
+  "giri": {
+   "conquerors": 150,
+   "updatedAt": "2026-12-16T01:05:53.734Z",
+   "games": 1860
+  },
+  "levy": {
+   "conquerors": 3708,
+   "updatedAt": "2026-12-16T00:01:08.469Z",
+   "games": 35062
+  },
+  "rosen": {
+   "conquerors": 2693,
+   "updatedAt": "2026-12-16T01:08:01.391Z",
+   "games": 20200
+  },
+  "botez": {
+   "conquerors": 4246,
+   "updatedAt": "2026-12-16T00:03:22.757Z",
+   "games": 24554
+  },
+  "cramling": {
+   "conquerors": 6328,
+   "updatedAt": "2026-12-16T00:06:50.409Z",
+   "games": 21279
   },
   "judit": {
    "conquerors": 4,
    "updatedAt": "2026-12-15T16:17:16.682Z",
    "games": 68
-  },
-  "kosteniuk": {
-   "conquerors": 1002,
-   "updatedAt": "2026-12-15T16:18:42.949Z",
-   "games": 8792
   }
  }
 }
