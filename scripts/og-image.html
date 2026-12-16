@@ -1,0 +1,55 @@
+<!doctype html>
+<!--
+  Layout for the link-preview image (public/og.png, 1200×630). Not part of the site.
+  To regenerate it, with `npm run dev` running:
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars \
+      --window-size=1200,630 --virtual-time-budget=4000 \
+      --screenshot=public/og.png http://localhost:5179/scripts/og-image.html
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      :root { --ink: #2b2d42; --paper: #fff6e5; --sun: #ffd166; --pink: #ef476f; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+      body {
+        font-family: 'Fredoka', sans-serif; color: var(--ink); background: var(--paper);
+        display: flex; flex-direction: column; align-items: center; position: relative;
+      }
+      .checker {
+        position: absolute; inset: 0; z-index: -1; opacity: .55;
+        background-image: conic-gradient(#f4e3c3 25%, transparent 0 50%, #f4e3c3 0 75%, transparent 0);
+        background-size: 80px 80px;
+      }
+      .logo { display: flex; gap: 22px; margin-top: 40px; font-weight: 700; font-size: 96px; line-height: 1; letter-spacing: 1px; }
+      .logo span { padding: 8px 26px 14px; border: 5px solid var(--ink); border-radius: 24px; box-shadow: 8px 8px 0 var(--ink); background: var(--sun); }
+      .logo span:first-child { transform: rotate(-2deg); }
+      .logo span:last-child { background: var(--pink); color: #fff; transform: rotate(2deg); }
+      .sub { font-size: 34px; font-weight: 500; margin: 30px 0 0; }
+      .plays { display: flex; gap: 12px; margin-top: 18px; }
+      .pill { font-size: 22px; font-weight: 600; padding: 5px 18px; border-radius: 999px; border: 3px solid var(--ink); }
+      .lichess { background: #3d3d3d; color: #fff; }
+      .chesscom { background: #81b64c; }
+      .otb { background: #e9b949; }
+      .crowd { position: absolute; bottom: -30px; display: flex; align-items: flex-end; gap: 4px; }
+      svg { display: block; width: 100%; height: auto; }
+    </style>
+  </head>
+  <body>
+    <div class="checker"></div>
+    <div class="logo"><span>MAGNUS</span><span>NUMBER</span></div>
+    <p class="sub">How many wins away are you from a chess legend?</p>
+    <div class="plays"><span class="pill lichess">Lichess</span><span class="pill chesscom">Chess.com</span><span class="pill otb">Over the board</span></div>
+    <div class="crowd" id="crowd"></div>
+    <script type="module">
+      import { starArt } from '/src/art/stars-art.ts';
+      // An arc of bosses rising toward Magnus in the middle.
+      const crowd = [['levy', 130], ['hikaru', 160], ['ding', 178], ['magnus', 225], ['sindarov', 178], ['botez', 160], ['kasparov', 130]];
+      document.getElementById('crowd').innerHTML = crowd
+        .map(([id, w]) => `<div style="width:${w}px">${starArt(id)}</div>`)
+        .join('');
+    </script>
+  </body>
+</html>

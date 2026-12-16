@@ -43,6 +43,8 @@ npm run fetch-twic    # download new TWIC issues (the first run backfills ~750 i
 npm run build-otb     # build public/data/otb from them (needed once before `npm run dev` for OTB mode)
 ```
 
+The link-preview image (`public/og.png`) is a screenshot of `scripts/og-image.html`. The command to regenerate it is at the top of that file.
+
 ## Deploying to GitHub Pages
 
 1. Push this repo to GitHub.
